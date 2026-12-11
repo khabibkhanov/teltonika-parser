@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teltonika panel</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #121821; --border: #1f2a37; --text: #e5e7eb;
+    --muted: #8b98a9; --accent: #3b82f6; --ok: #22c55e; --err: #ef4444; --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); }
+  .dot.on { background: var(--ok); }
+  main { flex: 1; display: grid; grid-template-columns: 340px 1fr 380px; grid-template-rows: 1fr 260px; gap: 1px;
+         background: var(--border); min-height: 0; }
+  section { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+               margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; }
+  .scroll { overflow: auto; flex: 1; }
+  #devices-section { grid-column: 1; grid-row: 1 / 3; }
+  #map-section { grid-column: 2; grid-row: 1; }
+  #map { flex: 1; }
+  #console-section { grid-column: 3; grid-row: 1 / 3; }
+  #log-section { grid-column: 2; grid-row: 2; }
+  details summary { cursor: pointer; color: var(--muted); margin-top: 4px; }
+
+  .device { padding: 10px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .device:hover { background: #17202b; }
+  .device.selected { background: #172235; box-shadow: inset 3px 0 0 var(--accent); }
+  .device .imei { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+  .device .meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+  .empty { color: var(--muted); padding: 16px 12px; font-size: 13px; }
+
+  .console { padding: 12px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); }
+  .target { font-size: 13px; color: var(--muted); }
+  .target b { color: var(--text); font-family: ui-monospace, Menlo, monospace; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: #1b2533; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+           padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); }
+  button.danger { color: #fca5a5; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .row { display: flex; gap: 6px; }
+  input, textarea { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+                    border-radius: 6px; padding: 7px 9px; font: 13px ui-monospace, Menlo, monospace; }
+  textarea { min-height: 70px; resize: vertical; width: 100%; }
+  label.hint { font-size: 12px; color: var(--muted); }
+
+  .entry { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .entry .head { display: flex; gap: 8px; align-items: baseline; }
+  .entry time { color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+  .entry .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #1b2533; }
+  .tag.connected { color: var(--ok); } .tag.disconnected { color: var(--err); }
+  .tag.packet { color: #93c5fd; } .tag.command { color: var(--warn); } .tag.log { color: var(--muted); }
+  .entry pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-all; color: #cbd5e1;
+               font: 12px ui-monospace, Menlo, monospace; max-height: 160px; overflow: auto; }
+  .entry .cmd { font-family: ui-monospace, Menlo, monospace; color: var(--text); }
+  .entry.error pre { color: #fca5a5; }
+  .filters { display: flex; gap: 6px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .filters label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Teltonika panel</h1>
+  <span class="status"><span id="live-dot" class="dot"></span><span id="live-text">Ulanmoqda...</span></span>
+  <span class="status" style="margin-left:auto" id="summary"></span>
+</header>
+
+<main>
+  <section id="devices-section">
+    <h2>Qurilmalar <span id="device-count">0</span></h2>
+    <div class="scroll" id="devices"><div class="empty">Hozircha ulangan qurilma yo'q.</div></div>
+  </section>
+
+  <section id="map-section">
+    <div id="map"></div>
+  </section>
+
+  <section id="console-section">
+    <h2>Buyruqlar</h2>
+    <div class="console">
+      <div class="target">Qurilma: <b id="target">tanlanmagan</b></div>
+      <div class="quick">
+        <button data-cmd="getinfo">getinfo</button>
+        <button data-cmd="getver">getver</button>
+        <button data-cmd="getstatus">getstatus</button>
+        <button data-cmd="getgps">getgps</button>
+        <button data-cmd="getio">getio</button>
+        <button data-cmd="cpureset" class="danger">cpureset</button>
+      </div>
+      <form class="row" id="cmd-form">
+        <input id="cmd-input" placeholder="masalan: getparam 2004" autocomplete="off">
+        <button class="primary" type="submit">Yuborish</button>
+      </form>
+      <label class="hint">Bir nechta buyruq (har qatorda bittadan, ketma-ket yuboriladi):</label>
+      <textarea id="batch" placeholder="setparam 2004:example.com&#10;setparam 2005:5027"></textarea>
+      <button id="batch-btn">Ketma-ket yuborish</button>
+    </div>
+    <h2>Javoblar</h2>
+    <div class="scroll" id="responses"><div class="empty">Buyruq yuborilmagan.</div></div>
+  </section>
+
+  <section id="log-section">
+    <h2>Hodisalar
+      <span class="filters">
+        <label><input type="checkbox" data-f="packet" checked> paket</label>
+        <label><input type="checkbox" data-f="command" checked> buyruq</label>
+        <label><input type="checkbox" data-f="connected" checked> ulanish</label>
+        <label><input type="checkbox" data-f="log" checked> log</label>
+        <button id="clear-log" style="padding:1px 8px">Tozalash</button>
+      </span>
+    </h2>
+    <div class="scroll" id="log"></div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString('uz-UZ', { hour12: false });
+const fmtDateTime = (ms) => new Date(ms).toLocaleString('uz-UZ', { hour12: false });
+const ago = (ms) => {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s} s oldin`;
+  if (s < 3600) return `${Math.round(s / 60)} daq oldin`;
+  return `${Math.round(s / 3600)} soat oldin`;
+};
+
+let devices = [];
+let selected = null;
+const markers = new Map();
+const MAX_LOG = 300;
+const filters = { packet: true, command: true, connected: true, log: true };
+
+// Xarita: boshlang'ich nuqta - Toshkent.
+// Leaflet CDN'dan yuklanmasa (internet yo'q) panelning qolgan qismi ishlayveradi.
+const map = window.L ? L.map('map').setView([41.3111, 69.2797], 11) : null;
+if (map) {
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap',
+  }).addTo(map);
+} else {
+  $('#map').innerHTML = '<div class="empty">Xarita yuklanmadi (internet yoki CDN bilan aloqa yo\'q).</div>';
+}
+let fitted = false;
+
+function hasFix(p) { return p && p.satellites > 0 && (p.latitude !== 0 || p.longitude !== 0); }
+
+function renderDevices() {
+  $('#device-count').textContent = devices.length;
+  const box = $('#devices');
+  if (!devices.length) {
+    box.innerHTML = '<div class="empty">Hozircha ulangan qurilma yo\'q.</div>';
+  } else {
+    box.innerHTML = devices.map((d) => {
+      const p = d.position;
+      const pos = hasFix(p) ? `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}` : 'GPS fix yo\'q';
+      return `<div class="device ${d.imei === selected ? 'selected' : ''}" data-imei="${esc(d.imei)}">
+        <div class="imei">${esc(d.imei)}</div>
+        <div class="meta">
+          <span>IP: ${esc(d.addr)}</span><span>So'nggi: ${ago(d.last_seen)}</span>
+          <span>Paketlar: ${d.packets}</span><span>Yozuvlar: ${d.records}</span>
+          <span>Tezlik: ${p ? p.speed + ' km/s' : '-'}</span><span>Sputnik: ${p ? p.satellites : '-'}</span>
+          <span style="grid-column:1/3">${pos}</span>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  if (selected && !devices.some((d) => d.imei === selected)) setSelected(null);
+  $('#summary').textContent = `${devices.length} ta qurilma ulangan`;
+  renderMarkers();
+}
+
+function renderMarkers() {
+  if (!map) return;
+  const alive = new Set();
+  for (const d of devices) {
+    if (!hasFix(d.position)) continue;
+    alive.add(d.imei);
+    const ll = [d.position.latitude, d.position.longitude];
+    const label = `<b>${esc(d.imei)}</b><br>${d.position.speed} km/s, ${d.position.satellites} sputnik<br>${fmtDateTime(d.position.timestamp_ms)}`;
+    if (markers.has(d.imei)) {
+      markers.get(d.imei).setLatLng(ll).setPopupContent(label);
+    } else {
+      markers.set(d.imei, L.marker(ll).addTo(map).bindPopup(label)
+        .on('click', () => setSelected(d.imei)));
+    }
+  }
+  for (const [imei, m] of markers) {
+    if (!alive.has(imei)) { map.removeLayer(m); markers.delete(imei); }
+  }
+  if (!fitted && markers.size) {
+    map.fitBounds(L.featureGroup([...markers.values()]).getBounds().pad(0.3), { maxZoom: 15 });
+    fitted = true;
+  }
+}
+
+function setSelected(imei) {
+  selected = imei;
+  $('#target').textContent = imei || 'tanlanmagan';
+  document.querySelectorAll('.quick button, #cmd-form button, #batch-btn').forEach((b) => { b.disabled = !imei; });
+  renderDevicesSelection();
+  if (map && imei && markers.has(imei)) map.panTo(markers.get(imei).getLatLng());
+}
+
+function renderDevicesSelection() {
+  document.querySelectorAll('.device').forEach((el) => el.classList.toggle('selected', el.dataset.imei === selected));
+}
+
+$('#devices').addEventListener('click', (e) => {
+  const el = e.target.closest('.device');
+  if (el) setSelected(el.dataset.imei);
+});
+
+async function loadDevices() {
+  try {
+    devices = await (await fetch('/api/devices')).json();
+    renderDevices();
+  } catch (e) { /* server o'chgan bo'lishi mumkin - SSE holati ko'rsatadi */ }
+}
+
+// --- Hodisalar logi ---
+function eventKind(ev) { return ev.type === 'disconnected' ? 'connected' : ev.type; }
+
+function renderEvent(ev) {
+  const el = document.createElement('div');
+  el.className = 'entry';
+  el.dataset.kind = eventKind(ev);
+  let body = '';
+  let title = '';
+  switch (ev.type) {
+    case 'connected': title = `<b>${esc(ev.imei)}</b> ulandi (${esc(ev.addr)})`; break;
+    case 'disconnected': title = `<b>${esc(ev.imei)}</b> uzildi: ${esc(ev.reason)}`; break;
+    case 'packet': {
+      const recs = ev.packet.records;
+      const last = recs[recs.length - 1];
+      const g = last ? last.gps : null;
+      const where = g ? `, ${g.latitude.toFixed(5)}, ${g.longitude.toFixed(5)}, ${g.speed} km/s, ${g.satellites} sputnik` : '';
+      title = `<b>${esc(ev.imei)}</b> - Codec ${ev.packet.codec === 142 ? '8E' : '8'}, ${recs.length} ta yozuv${where}`;
+      body = `<details><summary>JSON</summary><pre>${esc(JSON.stringify(ev.packet, null, 2))}</pre></details>`;
+      break;
+    }
+    case 'command':
+      title = `<b>${esc(ev.imei)}</b> <span class="cmd">${esc(ev.command)}</span>`;
+      body = `<pre>${esc(ev.response ?? ev.error)}</pre>`;
+      if (ev.error) el.classList.add('error');
+      break;
+    default: title = esc(ev.message);
+  }
+  el.innerHTML = `<div class="head"><time>${fmtTime(ev.at)}</time><span class="tag ${ev.type}">${ev.type}</span><span>${title}</span></div>${body}`;
+  el.hidden = !filters[el.dataset.kind];
+  return el;
+}
+
+function addLog(ev) {
+  const log = $('#log');
+  log.prepend(renderEvent(ev));
+  while (log.children.length > MAX_LOG) log.lastChild.remove();
+}
+
+document.querySelectorAll('.filters input').forEach((cb) => cb.addEventListener('change', () => {
+  filters[cb.dataset.f] = cb.checked;
+  document.querySelectorAll('#log .entry').forEach((el) => { el.hidden = !filters[el.dataset.kind]; });
+}));
+$('#clear-log').addEventListener('click', () => { $('#log').innerHTML = ''; });
+
+// --- Buyruqlar ---
+function addResponse(imei, command, text, isError) {
+  const box = $('#responses');
+  if (box.querySelector('.empty')) box.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'entry' + (isError ? ' error' : '');
+  el.innerHTML = `<div class="head"><time>${fmtTime(Date.now())}</time><span class="cmd">${esc(command)}</span><span style="color:var(--muted)">${esc(imei)}</span></div><pre>${esc(text)}</pre>`;
+  box.prepend(el);
+  return el;
+}
+
+async function sendCommand(command) {
+  const imei = selected;
+  if (!imei || !command.trim()) return;
+  const el = addResponse(imei, command, 'Javob kutilmoqda...', false);
+  try {
+    const res = await fetch(`/api/devices/${encodeURIComponent(imei)}/command`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command }),
+    });
+    const data = await res.json();
+    el.querySelector('pre').textContent = data.response ?? data.error;
+    el.classList.toggle('error', !res.ok);
+    return res.ok;
+  } catch (e) {
+    el.querySelector('pre').textContent = 'Server bilan aloqa yo\'q';
+    el.classList.add('error');
+    return false;
+  }
+}
+
+document.querySelectorAll('.quick button').forEach((b) => b.addEventListener('click', () => {
+  const cmd = b.dataset.cmd;
+  if (cmd === 'cpureset' && !confirm(`${selected} qurilmasi qayta ishga tushirilsinmi?`)) return;
+  sendCommand(cmd);
+}));
+
+$('#cmd-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('#cmd-input').value;
+  sendCommand(v);
+  $('#cmd-input').value = '';
+});
+
+$('#batch-btn').addEventListener('click', async () => {
+  const lines = $('#batch').value.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return;
+  const btn = $('#batch-btn');
+  btn.disabled = true;
+  for (const line of lines) {
+    const ok = await sendCommand(line);
+    if (!ok && !confirm(`"${line}" xato bilan tugadi. Davom etilsinmi?`)) break;
+  }
+  btn.disabled = !selected;
+});
+
+// --- Jonli ulanish (SSE) ---
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onopen = () => {
+    $('#live-dot').classList.add('on');
+    $('#live-text').textContent = 'Jonli';
+    loadDevices();
+  };
+  es.onerror = () => {
+    $('#live-dot').classList.remove('on');
+    $('#live-text').textContent = 'Server bilan aloqa yo\'q, qayta ulanmoqda...';
+  };
+  es.onmessage = (msg) => {
+    const ev = JSON.parse(msg.data);
+    addLog(ev);
+    if (ev.type !== 'log') loadDevices();
+  };
+}
+
+(async () => {
+  setSelected(null);
+  try {
+    const recent = await (await fetch('/api/events/recent')).json();
+    recent.forEach(addLog);
+  } catch (e) { /* ignore */ }
+  await loadDevices();
+  connect();
+  // "N s oldin" yozuvlarini yangilab turish.
+  setInterval(renderDevices, 5000);
+})();
+</script>
+</body>
+</html>
