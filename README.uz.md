@@ -3,6 +3,8 @@
 Teltonika GPS trackerlari uchun Rust server: Codec 8 / 8E paketlarni qabul qiladi,
 Codec 12 orqali masofadan buyruq yuboradi, hammasini web panelda ko'rsatadi.
 
+![Web panel](docs/panel.png)
+
 ## Ishga tushirish
 
 ```bash

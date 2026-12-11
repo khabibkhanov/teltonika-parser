@@ -2,6 +2,12 @@
 name = "teltonika-parser"
 version = "0.1.0"
 edition = "2021"
+description = "Server for Teltonika GPS trackers: Codec 8/8E telemetry, Codec 12 commands, live web panel"
+license = "MIT"
+repository = "https://github.com/khabibkhanov/teltonika-parser"
+readme = "README.md"
+keywords = ["teltonika", "gps", "telematics", "iot", "tracker"]
+categories = ["network-programming", "parser-implementations"]
 default-run = "teltonika-parser"
 
 [dependencies]

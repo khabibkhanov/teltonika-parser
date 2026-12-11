@@ -1,5 +1,8 @@
 # teltonika-parser
 
+[![CI](https://github.com/khabibkhanov/teltonika-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/khabibkhanov/teltonika-parser/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Rust server for Teltonika GPS trackers. It accepts Codec 8 / Codec 8 Extended
 telemetry over TCP, sends remote commands to devices via Codec 12, and shows
 everything live in a small web panel.
@@ -8,6 +11,8 @@ Built from scratch on top of the public Teltonika protocol docs: no protocol
 libraries, just `tokio` for networking and `axum` for HTTP.
 
 [O'zbekcha](README.uz.md)
+
+![Web panel: 3 simulated trackers on the map, live packet log and command panel](docs/panel.png)
 
 ## Features
 
@@ -102,3 +107,8 @@ cargo test
 | `src/main.rs` | Server entry point |
 | `src/bin/send.rs` | Device simulator |
 | `tests/server.rs` | End-to-end TCP tests |
+| `docs/panel.png` | Web panel screenshot |
+
+## License
+
+MIT
